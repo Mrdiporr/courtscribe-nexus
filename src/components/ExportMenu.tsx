@@ -1,7 +1,8 @@
 // Export Menu Component
 // Dropdown menu for exporting session data in various formats
 
-import { Download, FileText, Music, FileDown } from 'lucide-react';
+import { useState } from 'react';
+import { Download, FileText, Music, FileDown, Archive } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -12,7 +13,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
-import { exportToPDF, exportAudio, exportNotes } from '@/lib/export';
+import {
+  createSessionZip,
+  deliverFile,
+  exportToPDF,
+  exportAudio,
+  exportNotes,
+  type ExportTranscript,
+} from '@/lib/export';
 import type { Session, Marker, Note, Adjournment } from '@/types/session';
 
 interface ExportMenuProps {
@@ -21,10 +29,30 @@ interface ExportMenuProps {
   notes: Note[];
   adjournments: Adjournment[];
   audioBlob?: Blob | null;
+  transcript?: ExportTranscript | null;
 }
 
-export function ExportMenu({ session, markers, notes, adjournments, audioBlob }: ExportMenuProps) {
+interface PreparedZip {
+  blob: Blob;
+  fileName: string;
+  sessionId: string;
+  audioBlob: Blob;
+  transcript: ExportTranscript;
+}
+
+export function ExportMenu({ session, markers, notes, adjournments, audioBlob, transcript }: ExportMenuProps) {
   const { toast } = useToast();
+  const [preparedZip, setPreparedZip] = useState<PreparedZip | null>(null);
+  const [isPreparingZip, setIsPreparingZip] = useState(false);
+
+  const hasTranscriptContent = Boolean(transcript && (
+    transcript.text.trim() || transcript.speakerSegments.some(segment => segment.text.trim())
+  ));
+  const canPrepareZip = Boolean(audioBlob?.size && hasTranscriptContent);
+  const zipIsCurrent = Boolean(
+    canPrepareZip && preparedZip && preparedZip.sessionId === session.id &&
+    preparedZip.audioBlob === audioBlob && preparedZip.transcript === transcript
+  );
 
   const handleExportPDF = async () => {
     try {
@@ -73,6 +101,45 @@ export function ExportMenu({ session, markers, notes, adjournments, audioBlob }:
     }
   };
 
+  const handleExportZip = async () => {
+    if (zipIsCurrent && preparedZip) {
+      try {
+        const result = await deliverFile(preparedZip.blob, preparedZip.fileName);
+        if (result !== 'cancelled') {
+          toast({ description: result === 'shared' ? 'ZIP shared successfully' : 'ZIP download started' });
+        }
+      } catch {
+        toast({ variant: 'destructive', description: 'Could not deliver the ZIP file' });
+      }
+      return;
+    }
+
+    if (!audioBlob || !transcript || !canPrepareZip) return;
+    setIsPreparingZip(true);
+    try {
+      const archive = await createSessionZip({ session, audioBlob, transcript });
+      setPreparedZip({
+        ...archive,
+        sessionId: session.id,
+        audioBlob,
+        transcript,
+      });
+      toast({ description: 'ZIP ready. Choose the export option again to download it.' });
+    } catch {
+      toast({ variant: 'destructive', description: 'Could not prepare the ZIP. Your recording and transcript are unchanged.' });
+    } finally {
+      setIsPreparingZip(false);
+    }
+  };
+
+  const zipUnavailableReason = !audioBlob?.size
+    ? 'No audio recording available'
+    : !hasTranscriptContent
+      ? 'No transcript available'
+      : zipIsCurrent
+        ? 'Ready on this device'
+        : 'Prepare on this device';
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -112,6 +179,26 @@ export function ExportMenu({ session, markers, notes, adjournments, audioBlob }:
             <span>Audio Recording</span>
             <span className="text-xs text-muted-foreground">
               {audioBlob ? 'WebM format' : 'No recording available'}
+            </span>
+          </div>
+        </DropdownMenuItem>
+
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onClick={handleExportZip}
+          disabled={!canPrepareZip || isPreparingZip}
+        >
+          <Archive className="w-4 h-4 mr-2" />
+          <div className="flex flex-col">
+            <span>
+              {isPreparingZip
+                ? 'Preparing ZIP…'
+                : zipIsCurrent
+                  ? 'Download Audio + Transcript ZIP'
+                  : 'Audio + Transcript ZIP'}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {zipUnavailableReason}
             </span>
           </div>
         </DropdownMenuItem>

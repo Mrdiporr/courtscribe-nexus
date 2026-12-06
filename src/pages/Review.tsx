@@ -334,6 +334,7 @@ export default function Review() {
               notes={notes} 
               adjournments={adjournments}
               audioBlob={audioBlob}
+              transcript={transcription}
             />
             {session.reviewComplete && (
               <CheckCircle className="w-5 h-5 text-success shrink-0" />

@@ -2,7 +2,21 @@
 // Supports PDF reports and audio file export
 
 import jsPDF from 'jspdf';
+import { strToU8, zipSync } from 'fflate';
 import type { Session, Marker, Note, Adjournment } from '@/types/session';
+
+export interface ExportTranscript {
+  text: string;
+  speakerSegments: Array<{
+    id: string;
+    speakerId: string;
+    speakerLabel: string;
+    segmentIndex: number;
+    text: string;
+    startMs: number;
+    endMs: number;
+  }>;
+}
 
 interface ExportData {
   session: Session;
@@ -265,4 +279,108 @@ export async function exportNotes(data: ExportData): Promise<void> {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+export async function createSessionZip({
+  session,
+  audioBlob,
+  transcript,
+}: {
+  session: Session;
+  audioBlob: Blob | null | undefined;
+  transcript: ExportTranscript | null | undefined;
+}): Promise<{ blob: Blob; fileName: string }> {
+  if (!audioBlob || audioBlob.size === 0) {
+    throw new Error('No audio recording is available for this session.');
+  }
+  if (!transcript) {
+    throw new Error('No transcript is available for this session.');
+  }
+
+  const segments = [...transcript.speakerSegments]
+    .filter(segment => segment.text.trim())
+    .sort((a, b) => a.startMs - b.startMs || a.segmentIndex - b.segmentIndex);
+  const transcriptText = segments.length > 0
+    ? segments.map(segment => {
+        const start = formatTimestamp(segment.startMs);
+        const end = segment.endMs > segment.startMs
+          ? `–${formatTimestamp(segment.endMs)}`
+          : '';
+        const speaker = segment.speakerLabel.trim() || segment.speakerId || 'Speaker';
+        return `[${start}${end}] ${speaker}: ${segment.text.trim()}`;
+      }).join('\n')
+    : transcript.text.trim();
+
+  if (!transcriptText) {
+    throw new Error('No transcript is available for this session.');
+  }
+
+  const audioBuffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Could not read the audio recording.'));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the audio recording.'));
+    reader.readAsArrayBuffer(audioBlob);
+  });
+
+  const zipBytes = zipSync({
+    'audio.webm': new Uint8Array(audioBuffer),
+    'transcript.txt': strToU8(transcriptText),
+  }, { level: 0 });
+  const archiveBuffer = new ArrayBuffer(zipBytes.byteLength);
+  new Uint8Array(archiveBuffer).set(zipBytes);
+
+  const rawName = session.caseNumber || session.caseTitle || `session_${session.id.slice(0, 8)}`;
+  const safeName = rawName
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 80) || `session_${session.id.slice(0, 8)}`;
+
+  return {
+    blob: new Blob([archiveBuffer], { type: 'application/zip' }),
+    fileName: `${safeName}_session_${session.id.slice(0, 8)}_audio_transcript.zip`,
+  };
+}
+
+export function downloadBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+export async function deliverFile(
+  blob: Blob,
+  fileName: string,
+): Promise<'downloaded' | 'shared' | 'cancelled'> {
+  const file = new File([blob], fileName, { type: blob.type });
+  const canShareFile = matchMedia('(pointer: coarse)').matches &&
+    navigator.canShare?.({ files: [file] });
+
+  if (canShareFile) {
+    try {
+      await navigator.share({ files: [file], title: fileName });
+      return 'shared';
+    } catch (error) {
+      if (
+        typeof error === 'object' && error !== null &&
+        'name' in error && error.name === 'AbortError'
+      ) {
+        return 'cancelled';
+      }
+    }
+  }
+
+  downloadBlob(blob, fileName);
+  return 'downloaded';
 }
