@@ -2,60 +2,44 @@
 // Crash-safe, append-only for audio chunks
 
 import type { Session, AudioChunk, Marker, Note, Adjournment } from '@/types/session';
+import { openAccountScopedDatabase } from '@/lib/localDataScope';
 
 const DB_NAME = 'mybarrister_db';
 const DB_VERSION = 1;
 
-let db: IDBDatabase | null = null;
-
 export async function initDB(): Promise<IDBDatabase> {
-  if (db) return db;
+  return openAccountScopedDatabase(DB_NAME, DB_VERSION, (database) => {
+    // Sessions store
+    if (!database.objectStoreNames.contains('sessions')) {
+      const sessionStore = database.createObjectStore('sessions', { keyPath: 'id' });
+      sessionStore.createIndex('status', 'status', { unique: false });
+      sessionStore.createIndex('createdAt', 'createdAt', { unique: false });
+    }
 
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    // Audio chunks store (append-only)
+    if (!database.objectStoreNames.contains('audioChunks')) {
+      const chunkStore = database.createObjectStore('audioChunks', { keyPath: 'id' });
+      chunkStore.createIndex('sessionId', 'sessionId', { unique: false });
+      chunkStore.createIndex('sessionChunk', ['sessionId', 'chunkIndex'], { unique: true });
+    }
 
-    request.onerror = () => reject(request.error);
-    
-    request.onsuccess = () => {
-      db = request.result;
-      resolve(db);
-    };
+    // Markers store
+    if (!database.objectStoreNames.contains('markers')) {
+      const markerStore = database.createObjectStore('markers', { keyPath: 'id' });
+      markerStore.createIndex('sessionId', 'sessionId', { unique: false });
+    }
 
-    request.onupgradeneeded = (event) => {
-      const database = (event.target as IDBOpenDBRequest).result;
+    // Notes store
+    if (!database.objectStoreNames.contains('notes')) {
+      const noteStore = database.createObjectStore('notes', { keyPath: 'id' });
+      noteStore.createIndex('sessionId', 'sessionId', { unique: false });
+    }
 
-      // Sessions store
-      if (!database.objectStoreNames.contains('sessions')) {
-        const sessionStore = database.createObjectStore('sessions', { keyPath: 'id' });
-        sessionStore.createIndex('status', 'status', { unique: false });
-        sessionStore.createIndex('createdAt', 'createdAt', { unique: false });
-      }
-
-      // Audio chunks store (append-only)
-      if (!database.objectStoreNames.contains('audioChunks')) {
-        const chunkStore = database.createObjectStore('audioChunks', { keyPath: 'id' });
-        chunkStore.createIndex('sessionId', 'sessionId', { unique: false });
-        chunkStore.createIndex('sessionChunk', ['sessionId', 'chunkIndex'], { unique: true });
-      }
-
-      // Markers store
-      if (!database.objectStoreNames.contains('markers')) {
-        const markerStore = database.createObjectStore('markers', { keyPath: 'id' });
-        markerStore.createIndex('sessionId', 'sessionId', { unique: false });
-      }
-
-      // Notes store
-      if (!database.objectStoreNames.contains('notes')) {
-        const noteStore = database.createObjectStore('notes', { keyPath: 'id' });
-        noteStore.createIndex('sessionId', 'sessionId', { unique: false });
-      }
-
-      // Adjournments store
-      if (!database.objectStoreNames.contains('adjournments')) {
-        const adjStore = database.createObjectStore('adjournments', { keyPath: 'id' });
-        adjStore.createIndex('sessionId', 'sessionId', { unique: false });
-      }
-    };
+    // Adjournments store
+    if (!database.objectStoreNames.contains('adjournments')) {
+      const adjStore = database.createObjectStore('adjournments', { keyPath: 'id' });
+      adjStore.createIndex('sessionId', 'sessionId', { unique: false });
+    }
   });
 }
 

@@ -3,6 +3,7 @@
 // and per-session recording sync tracking.
 
 import type { Session } from '@/types/session';
+import { openAccountScopedDatabase } from '@/lib/localDataScope';
 
 const DB_NAME = 'mybarrister_offline_db';
 const DB_VERSION = 2;
@@ -52,32 +53,23 @@ export interface RecordingSyncRecord {
   lastError?: string;
 }
 
-let db: IDBDatabase | null = null;
-
 export async function initOfflineDB(): Promise<IDBDatabase> {
-  if (db) return db;
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => { db = request.result; resolve(db); };
-    request.onupgradeneeded = (event) => {
-      const database = (event.target as IDBOpenDBRequest).result;
-      if (!database.objectStoreNames.contains('transcripts_offline')) {
-        const s = database.createObjectStore('transcripts_offline', { keyPath: 'id' });
-        s.createIndex('sessionId', 'sessionId', { unique: false });
-        s.createIndex('caseNumber', 'caseNumber', { unique: false });
-        s.createIndex('needsSync', 'needsSync', { unique: false });
-      }
-      if (!database.objectStoreNames.contains('sync_queue')) {
-        const s = database.createObjectStore('sync_queue', { keyPath: 'id' });
-        s.createIndex('status', 'status', { unique: false });
-        s.createIndex('type', 'type', { unique: false });
-        s.createIndex('sessionId', 'sessionId', { unique: false });
-      }
-      if (!database.objectStoreNames.contains('recording_sync')) {
-        database.createObjectStore('recording_sync', { keyPath: 'sessionId' });
-      }
-    };
+  return openAccountScopedDatabase(DB_NAME, DB_VERSION, (database) => {
+    if (!database.objectStoreNames.contains('transcripts_offline')) {
+      const store = database.createObjectStore('transcripts_offline', { keyPath: 'id' });
+      store.createIndex('sessionId', 'sessionId', { unique: false });
+      store.createIndex('caseNumber', 'caseNumber', { unique: false });
+      store.createIndex('needsSync', 'needsSync', { unique: false });
+    }
+    if (!database.objectStoreNames.contains('sync_queue')) {
+      const store = database.createObjectStore('sync_queue', { keyPath: 'id' });
+      store.createIndex('status', 'status', { unique: false });
+      store.createIndex('type', 'type', { unique: false });
+      store.createIndex('sessionId', 'sessionId', { unique: false });
+    }
+    if (!database.objectStoreNames.contains('recording_sync')) {
+      database.createObjectStore('recording_sync', { keyPath: 'sessionId' });
+    }
   });
 }
 
