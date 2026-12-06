@@ -24,6 +24,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           case_number: string
           case_title?: string | null
@@ -57,6 +58,7 @@ export type Database = {
           session_id: string
           timestamp_ms: number
         }
+        ComputedFields: never
         Insert: {
           confidence?: string
           confirmed_at?: string | null
@@ -107,6 +109,7 @@ export type Database = {
           updated_at: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           case_id?: string | null
           created_at?: string
@@ -155,6 +158,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -185,6 +189,7 @@ export type Database = {
           updated_at: string
           updated_by_device: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           end_ms: number
@@ -233,6 +238,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           consented?: boolean
           consented_at?: string | null
@@ -269,6 +275,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           audio_sha256?: string | null
           created_at?: string
@@ -305,6 +312,7 @@ export type Database = {
           user_id: string | null
           version: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           full_text?: string | null
